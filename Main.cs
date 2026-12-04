@@ -1,26 +1,15 @@
 ﻿using MelonLoader;
-using HarmonyLib;
 using RumbleModdingAPI.RMAPI;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-using System.Linq;
-using Il2CppRUMBLE.Environment;
-using UnityEngine.Playables;
 using Il2CppRUMBLE.Managers;
 using Il2CppRUMBLE.Players.Subsystems;
-using Il2CppRUMBLE.Players;
 using System.Collections;
 using Il2CppRUMBLE.Utilities;
 using System.Collections.Generic;
 using Il2CppPhoton.Realtime;
 using Il2CppExitGames.Client.Photon;
-using MelonLoader.Modules;
-using Il2CppRUMBLE.Networking.MatchFlow;
-using System.Security.Policy;
-using System.Runtime.Remoting.Metadata.W3cXsd2001;
-//using System.Collections.Generic;
-//using Il2CppSystem;
 
 namespace RealScenery {
     public class Main : Utilities.RumbleMod {
@@ -29,7 +18,12 @@ namespace RealScenery {
         private static bool loadingSceneryIntoDDOL = false;
         private static GameObject gymCollision, gym, gymMoss, ring, ringCollision, ringLeaves, pit, pitCollision, park, parkCollision, loadingBox;
         private static string lastMap = "";
+        private static MelonPreferences_Category PreferencesCategory;
+        private static MelonPreferences_Entry<bool> ShouldLoadOtherMaps;
+        private static MelonPreferences_Entry<bool> ShouldUseNoise;
+        private static AssetBundle Assets;
         public override void OnLateInitializeMelon() {
+            LoadPreferences();
             Actions.onMapInitialized += (string map) => {
                 if (map == lastMap) {
                     return;
@@ -45,17 +39,13 @@ namespace RealScenery {
                         loadingSceneryIntoDDOL = false;
                         GameObjects.Gym.INTERACTABLES.Notifications.NotificationSlabOther.GetGameObject().SetActive(false); // it displays a message saying matchmaking failed
                     }
-                    if (!alreadyLoadedScenery) {
-                        alreadyLoadedScenery = true;
-                        loadingSceneryIntoDDOL = true;
-                        MelonCoroutines.Start(GetSceneryFromAllScenes());
-                    } else {
-                        AddCollider(GameObjects.Gym.SCENE.GYMVista.GetGameObject());
+                    if (ShouldLoadOtherMaps.Value) PlaceOtherMapsInGym(); // If this is the first load this will start loading into all maps and will set loadingSceneryIntoDDOL
+                    if (!loadingSceneryIntoDDOL){
+                        GameObject vista = GameObjects.Gym.SCENE.GYMVista.GetGameObject();
+                        AddCollider(vista);
+                        if (ShouldUseNoise.Value) ApplyNoiseTexture(vista);
                         ChangeCameraClipPlane();
                         RemoveGymKillBox();
-                        PlaceRingInGym();
-                        PlacePitInGym();
-                        PlaceParkInGym();
                     }
                 } else if (map == "Park" && !loadingSceneryIntoDDOL) {
                     PlayerManager manager = Singleton<PlayerManager>.instance;
@@ -67,6 +57,24 @@ namespace RealScenery {
                     }
                 }
             };
+        }
+        
+        private void PlaceOtherMapsInGym() {
+            if (!alreadyLoadedScenery) {
+                alreadyLoadedScenery = true;
+                loadingSceneryIntoDDOL = true;
+                MelonCoroutines.Start(GetSceneryFromAllScenes());
+            } else {
+                PlaceRingInGym();
+                PlacePitInGym();
+                PlaceParkInGym();
+            }
+        }
+        private void LoadPreferences() {
+            PreferencesCategory = MelonPreferences.CreateCategory("RealScenery");
+            PreferencesCategory.SetFilePath("UserData/RealScenery/config.cfg");
+            ShouldLoadOtherMaps = PreferencesCategory.CreateEntry("LoadOtherMapModels", true);
+            ShouldUseNoise = PreferencesCategory.CreateEntry("UseNoiseShader", true);
         }
         public override void OnEvent(List<Il2CppSystem.Object> data) {
             if (alreadyEnabled) return;
@@ -87,12 +95,16 @@ namespace RealScenery {
 
         private IEnumerator DoPark() {
             yield return(new WaitForSeconds(3)); // It might be the case that the event arrives before the park is finished loading, and if so I really don't want to have to test this twice
-            AddCollider(GameObjects.Park.SCENE.ParkVIsta.GetGameObject());
+            GameObject vista = GameObjects.Park.SCENE.ParkVIsta.GetGameObject();
+            AddCollider(vista);
+            if (ShouldUseNoise.Value) ApplyNoiseTexture(vista);
             RemoveParkKillBox();
             ChangeCameraClipPlane();
-            PlaceGymInPark();
-            PlacePitInPark();
-            PlaceRingInPark();
+            if(ShouldLoadOtherMaps.Value) {
+                PlaceGymInPark();
+                PlacePitInPark();
+                PlaceRingInPark();
+            }
             yield break;
         }
         private void RemoveGymKillBox() {
@@ -136,7 +148,7 @@ namespace RealScenery {
             side.GetComponent<Renderer>().material.color = new Color(0, 0, 0);
             return (side);
         }
-        private void CreateLoadingBox() {
+        private void CreateLoadingBox() { // I couldn't figure out how to make a proper loading screen lol
             loadingBox = new GameObject();
             GameObject top = LoadingSide();
             top.transform.parent = loadingBox.transform;
@@ -156,7 +168,7 @@ namespace RealScenery {
             GameObject right = LoadingSide();
             right.transform.parent = loadingBox.transform;
             right.transform.position = new Vector3(-1f, 0, 0);
-            loadingBox.transform.localScale = new Vector3(1, 2, 1);
+            loadingBox.transform.localScale = new Vector3(3, 2, 3);
             GameObject.DontDestroyOnLoad(loadingBox);
         }
         public static Mesh MakeReadableMeshCopy(Mesh nonReadableMesh) {
@@ -255,18 +267,22 @@ namespace RealScenery {
         }
 
         private void PlaceRingInGym() {
-            Vector3 ringOffset = new Vector3(-331.4998f, -187.7678f, -652.6992f);
+            Vector3 ringOffset = new Vector3(-594.87f, -208.8043f, -453.5485f);
+            Quaternion rot = Quaternion.Euler(-0, 16.7218f, 0);
             ring.SetActive(true);
             ring.transform.position = ringOffset;
+            ring.transform.rotation = rot;
             ringCollision.SetActive(true);
             ringCollision.transform.position = ringOffset;
-            ringLeaves.SetActive(true);
-            ringLeaves.transform.position = ringOffset;
+            ringCollision.transform.rotation = rot;
+            //ringLeaves.SetActive(true);
+            //ringLeaves.transform.position = ringOffset;
+            //ringLeaves.transform.rotation = rot;
         }
 
         private void PlacePitInGym() {
-            Vector3 pitOffset = new Vector3(465.6506f, 146.4798f, -707.935f);
-            Quaternion pitRotation = Quaternion.Euler(-0, 99.9184f, 0);
+            Vector3 pitOffset = new Vector3(150.3282f, 132.742f, - 850.3828f);
+            Quaternion pitRotation = Quaternion.Euler(358.7525f, 123.929f, 0);
             pit.SetActive(true);
             pit.transform.position = pitOffset;
             pit.transform.rotation = pitRotation;
@@ -277,14 +293,18 @@ namespace RealScenery {
             GameObject.Destroy(pitEntranceCollision.GetComponent<Renderer>());
             //pitEntranceCollision.GetComponent<Renderer>().material.shader = Shader.Find("Universal Render Pipeline/Lit");
             pitEntranceCollision.layer = 9;
-            pitEntranceCollision.transform.position = new Vector3(451.4003f, 164.6153f, -663.3172f);
+            pitEntranceCollision.transform.position = new Vector3(151.0964f, 150.2166f, -806.7091f);
             pitEntranceCollision.transform.localScale = new Vector3(30.2875f, 0.5f, 34.442f);
-            pitEntranceCollision.transform.rotation = Quaternion.Euler(353.3074f, 0, 0);
+            pitEntranceCollision.transform.rotation = Quaternion.Euler(356.054f, 351.0813f, 0);
+
+            //GameObject temp = new GameObject();
+            //pit.transform.parent = temp.transform;
+            //pitEntranceCollision.transform.parent = temp.transform;
         }
 
         private void PlaceParkInGym() {
-            Vector3 parkOffset = new Vector3(617.8049f, -605.7864f, -239.9187f);
-            Quaternion parkRotation = Quaternion.Euler(-0f, 210.0365f, 0f);
+            Vector3 parkOffset = new Vector3(453.8069f, - 633.0633f, - 507.6878f);
+            Quaternion parkRotation = Quaternion.Euler(-0, 227.87f, 0);
             park.SetActive(true);
             park.transform.position = parkOffset;
             park.transform.rotation = parkRotation;
@@ -305,7 +325,7 @@ namespace RealScenery {
         }
 
         private void PlacePitInPark() {
-            Vector3 pitOffset = new Vector3(-110.7695f, 763.5485f, 480.8831f);
+            Vector3 pitOffset = new Vector3(-126.0535f, 775.9761f, 453.2735f);
             Quaternion pitRotation = Quaternion.Euler(-0f, 270.3223f, 0f);
             pit.SetActive(true);
             pit.transform.position = pitOffset;
@@ -317,7 +337,7 @@ namespace RealScenery {
             GameObject.Destroy(pitEntranceCollision.GetComponent<Renderer>());
             //pitEntranceCollision.GetComponent<Renderer>().material.shader = Shader.Find("Universal Render Pipeline/Lit");
             pitEntranceCollision.layer = 9;
-            pitEntranceCollision.transform.position = new Vector3(-87.9573f, 781.2126f, 445.5321f);
+            pitEntranceCollision.transform.position = new Vector3(-103.23f, 793.7326f, 418f);
             pitEntranceCollision.transform.localScale = new Vector3(30.2875f, 0.5f, 34.442f);
             pitEntranceCollision.transform.rotation = Quaternion.Euler(353.3074f, 156.0481f, 0);
         }
@@ -351,6 +371,16 @@ namespace RealScenery {
             gymCollision.SetActive(false);
             gymMoss.SetActive(false);
         }
+
+        private void ApplyNoiseTexture(GameObject gameObject) {
+            if (Assets == null) Assets = AssetBundles.LoadAssetBundleFromFile(@"UserData\RealScenery\assets\noise");
+            Material noise = Assets.LoadAsset<Material>("Noise.mat");
+            MeshRenderer meshRenderer = gameObject.GetComponent<MeshRenderer>();
+            Material baseMaterial = meshRenderer.material;
+            var list = new Il2CppSystem.Collections.Generic.List<Material> ();
+            list.Add(baseMaterial);
+            list.Add(noise);
+            meshRenderer.SetMaterials(list);
+        }
     }
 }
-
